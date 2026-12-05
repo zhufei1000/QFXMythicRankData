@@ -15,6 +15,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from publish_talent_curseforge import validate_artifact
 from talent_statistics import (
     TalentStatistics,
     build_spec_schema,
@@ -145,7 +146,6 @@ def test_v2_package_is_four_addons_with_load_on_demand_children(
         [mplus_stats, heroic_stats, mythic_stats]
     )
     output = tmp_path / "QFXTalentData"
-    archive_path = tmp_path / "QFXTalentData.zip"
     data = {
         "generated": "2026-07-29T12:00:00+00:00",
         "version": "2026.07.29.1200.00",
@@ -172,6 +172,7 @@ def test_v2_package_is_four_addons_with_load_on_demand_children(
         }],
     }
 
+    archive_path = tmp_path / f"QFXTalentData-{data['version']}.zip"
     summary = module.write_package(
         output,
         data,
@@ -239,6 +240,13 @@ def test_v2_package_is_four_addons_with_load_on_demand_children(
             "QFXTalentData_RaidMythic/Data.lua",
             "QFXTalentData_RaidMythic/QFXTalentData_RaidMythic.toc",
         }
+        for addon_name in summary["addons"]:
+            toc = archive.read(f"{addon_name}/{addon_name}.toc").decode("utf-8")
+            assert toc.splitlines()[0] == "## Interface: 120007, 120100, 120105, 120107"
+
+    assert validate_artifact(archive_path).interface_versions == (
+        "12.0.7", "12.1.0", "12.1.5", "12.1.7"
+    )
 
 
 def test_flat_record_offsets_slice_one_opaque_recommendation():

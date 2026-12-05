@@ -1,4 +1,4 @@
-## Interface: 120007, 120100, 120105
+## Interface: 120007, 120100, 120105, 120107
 ## Version: 2026.12.05.0925.37
 ## Title: |cff00ccffQFX Talent Data - Mythic Raid|r
 ## Notes: Load-on-demand compact QFX talent recommendation data.
