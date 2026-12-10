@@ -2,9 +2,9 @@ local API=_G.QFXTalentData
 if not API then return end
 local manifest={
   apiVersion=2,
-  dataVersion="2026.12.09.1307.19",
+  dataVersion="2026.12.10.1543.33",
   minDisplayVersion="0.9.0",
-  generatedAt="2026-12-09T13:07:19.647703+00:00",
+  generatedAt="2026-12-10T15:43:33.998586+00:00",
   seasonName="MN Season 2",
   seasonSlug="season-mn-2",
   source="Raider.IO global Mythic+ rankings and Warcraft Logs global raid rankings",
