@@ -116,6 +116,8 @@ def test_top_score_collection_completes_rounded_boundary_group(monkeypatch):
 
 
 FIXTURES = ROOT / "tests" / "fixtures"
+# Match the cutoff snapshots while every region in static_data.json is active.
+FIXTURE_NOW = dt.datetime(2026, 7, 15, 16, 16, tzinfo=dt.timezone.utc)
 
 
 def load_fixture(region: str) -> dict:
@@ -150,7 +152,7 @@ def test_fixture_generates_valid_regional_lua(
         input_json=FIXTURES / f"{region}.json",
         output=output,
         toc=toc,
-        checked_at=dt.datetime(2026, 7, 15, 16, 16, tzinfo=dt.timezone.utc),
+        checked_at=FIXTURE_NOW,
     )
 
     generated = output.read_text(encoding="utf-8")
@@ -266,7 +268,7 @@ def test_toc_version_updates_from_package_timestamp(tmp_path: pathlib.Path) -> N
         input_json=FIXTURES / "eu.json",
         output=output,
         toc=toc,
-        checked_at=dt.datetime(2026, 7, 15, 16, 16, tzinfo=dt.timezone.utc),
+        checked_at=FIXTURE_NOW,
     )
     toc_text = toc.read_text(encoding="utf-8")
     assert "## Version: 1.0.202607151616" in toc_text
@@ -299,8 +301,11 @@ def test_update_cn_compatibility_entrypoint(tmp_path: pathlib.Path) -> None:
 
 
 def test_complete_schema_v2_generates_all_source_data(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # update_region uses checked_at for packaging only, not season selection.
+    normalize_now = updater.normalize_now
+    monkeypatch.setattr(updater, "normalize_now", lambda now=None: normalize_now(now or FIXTURE_NOW))
     output = tmp_path / "Data.lua"
     toc = tmp_path / "addon.toc"
     write_toc(toc)
@@ -311,7 +316,7 @@ def test_complete_schema_v2_generates_all_source_data(
         score_tiers_input_json=FIXTURES / "score_tiers.json",
         output=output,
         toc=toc,
-        checked_at=dt.datetime(2026, 7, 15, 16, 16, tzinfo=dt.timezone.utc),
+        checked_at=FIXTURE_NOW,
     )
     generated = output.read_text(encoding="utf-8")
     assert result["schemaVersion"] == 2
@@ -374,6 +379,7 @@ def test_optional_achievement_may_be_missing_or_null(replacement: object) -> Non
     data = updater.normalize(
         payload,
         "cn",
+        now=FIXTURE_NOW,
         static_payload=load_named_fixture("static_data.json"),
         score_tiers_payload=load_named_fixture("score_tiers.json"),
     )
@@ -393,6 +399,7 @@ def test_optional_achievement_with_incomplete_factions_is_omitted(
     data = updater.normalize(
         payload,
         "cn",
+        now=FIXTURE_NOW,
         static_payload=load_named_fixture("static_data.json"),
         score_tiers_payload=load_named_fixture("score_tiers.json"),
     )
@@ -403,6 +410,7 @@ def test_achievement_allows_zero_rank_and_percentile() -> None:
     data = updater.normalize(
         load_fixture("cn"),
         "cn",
+        now=FIXTURE_NOW,
         static_payload=load_named_fixture("static_data.json"),
         score_tiers_payload=load_named_fixture("score_tiers.json"),
     )
@@ -418,6 +426,7 @@ def test_malformed_present_achievement_fails() -> None:
         updater.normalize(
             payload,
             "cn",
+            now=FIXTURE_NOW,
             static_payload=load_named_fixture("static_data.json"),
             score_tiers_payload=load_named_fixture("score_tiers.json"),
         )
@@ -470,6 +479,7 @@ def test_population_colors_and_bracket_levels_are_normalized() -> None:
     data = updater.normalize(
         load_fixture("cn"),
         "cn",
+        now=FIXTURE_NOW,
         static_payload=load_named_fixture("static_data.json"),
         score_tiers_payload=load_named_fixture("score_tiers.json"),
     )
@@ -552,7 +562,7 @@ def test_all_region_update_continues_after_one_failure(
     monkeypatch.setattr(update_all_regions, "fetch_cutoff_payload", fake_cutoff)
     monkeypatch.setattr(update_all_regions, "fetch_top_scores", lambda *_args: [4500])
     monkeypatch.setattr(update_all_regions, "write_region_data", fake_write)
-    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS))
+    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS), now=FIXTURE_NOW)
     assert writes == [region for region in SUPPORTED_REGIONS if region != "eu"]
     assert summary["success"] is False
     assert summary["regions"]["eu"]["success"] is False
@@ -587,7 +597,7 @@ def test_all_region_update_fetches_shared_sources_once_per_season(
         "write_region_data",
         lambda region, *_args, **_kwargs: fake_write_result(region),
     )
-    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS))
+    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS), now=FIXTURE_NOW)
     assert summary["success"] is True
     assert calls == {"static": 1, "tiers": 1, "cutoffs": 5}
     assert summary["requests"]["total"] == 7
@@ -618,7 +628,7 @@ def test_invalid_shared_score_tiers_stop_ready_regions_before_write(
         "write_region_data",
         lambda region, *_args, **_kwargs: writes.append(region),
     )
-    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS))
+    summary = update_all_regions.run_updates(list(SUPPORTED_REGIONS), now=FIXTURE_NOW)
     assert summary["success"] is False
     assert writes == []
     assert summary["requests"] == {
