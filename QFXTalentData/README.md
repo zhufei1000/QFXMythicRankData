@@ -2,7 +2,7 @@
 
 Low-allocation V2 talent data split into three load-on-demand modules.
 
-Version: `2026.12.27.0737.22`
+Version: `2026.12.28.0827.58`
 
 Minimum display addon version: `0.9.0`
 
