@@ -181,12 +181,24 @@ def validate_artifact(zip_path: pathlib.Path) -> publisher.Package:
 
 
 def build_changelog(package: publisher.Package) -> str:
+    with zipfile.ZipFile(package.zip_path) as archive:
+        common = archive.read("QFXTalentData/Common.lua").decode("utf-8")
+    dates = dict(re.findall(r'  (mythicPlusOldest|mythicPlusLatest|raidHeroicAt|raidMythicAt)="([0-9T:.+-]+)"', common))
+    retained = re.search(r"  mythicPlusRetained=([0-9]+),", common)
+    details = ""
+    if len(dates) == 4 and retained:
+        details = (
+            f"Mythic+ samples (UTC) {dates['mythicPlusOldest'][:10]} to {dates['mythicPlusLatest'][:10]}, "
+            f"{retained[1]} retained from prior collections.\n\n"
+            f"WCL Heroic {dates['raidHeroicAt'][:10]}, Mythic {dates['raidMythicAt'][:10]}.\n\n"
+        )
     return (
         "QFX Talent Data update.\n\n"
         f"Version: {package.version}\n\n"
         f"Requires QFXTalents {MIN_DISPLAY_VERSION} or newer.\n\n"
         "Global Mythic+ and Heroic/Mythic raid talent database.\n\n"
-        "Sources: Raider.IO and Warcraft Logs.\n"
+        f"{details}"
+        "Sources: https://raider.io and Warcraft Logs.\n"
     )
 
 

@@ -62,6 +62,7 @@ class Record:
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--input", required=True, type=pathlib.Path)
     parser.add_argument("--raid-input", action="append", default=[], type=pathlib.Path)
     parser.add_argument(
@@ -266,9 +267,14 @@ def manifest_file(data: dict[str, Any]) -> str:
         f"  dataVersion={q(data['version'])},",
         f"  minDisplayVersion={q(MIN_DISPLAY_VERSION)},",
         f"  generatedAt={q(data['generated'])},",
+        f"  mythicPlusOldest={q(data.get('mythicPlusOldest', ''))},",
+        f"  mythicPlusLatest={q(data.get('mythicPlusLatest', ''))},",
+        f"  mythicPlusRetained={data.get('mythicPlusRetained', 0)},",
+        f"  raidHeroicAt={q(data.get('raidHeroicAt', ''))},",
+        f"  raidMythicAt={q(data.get('raidMythicAt', ''))},",
         f"  seasonName={q(data['seasonName'])},",
         f"  seasonSlug={q(data['seasonSlug'])},",
-        '  source="Raider.IO global Mythic+ rankings and Warcraft Logs global raid rankings",',
+        '  source="https://raider.io Mythic+ runs and Warcraft Logs global raid rankings",',
         "  contentModules={",
     ]
     output.extend(
@@ -569,6 +575,9 @@ def write_package(
         "Low-allocation V2 talent data split into three load-on-demand modules.\n\n"
         f"Version: `{data['version']}`\n\n"
         f"Minimum display addon version: `{MIN_DISPLAY_VERSION}`\n\n"
+        f"[Raider.IO](https://raider.io) sample dates (UTC): {data.get('mythicPlusOldest', '')} "
+        f"to {data.get('mythicPlusLatest', '')} ({data.get('mythicPlusRetained', 0)} retained)\n\n"
+        f"WCL Heroic: {data.get('raidHeroicAt', '')}, Mythic: {data.get('raidMythicAt', '')}\n\n"
         f"Mythic+ combinations: `{module_counts['mythicplus']}`\n\n"
         f"Heroic raid combinations: `{module_counts['raidHeroic']}`\n\n"
         f"Mythic raid combinations: `{module_counts['raidMythic']}`\n",
@@ -638,7 +647,23 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     )
     generated, data_version = legacy.version([mythic_plus, *raid_inputs])
     schemas = build_schemas(records)
+    if getattr(args, "require_complete", False):
+        expected = {(d["id"], sid) for d in dungeons for sid in legacy.SPEC_CLASS}
+        actual = {(r.key1, r.spec_id) for r in records if r.kind == "mythicplus"}
+        if not expected or expected != actual or set(schemas) != set(legacy.SPEC_CLASS):
+            raise ValueError("Incomplete Mythic+ data after talent validation")
+        if {r.kind for r in records} != set(MODULES):
+            raise ValueError("Refusing to publish an empty content module")
+        for zone in {raw["zone_id"] for raw in raid_inputs}:
+            if {raw["difficulty_id"] for raw in raid_inputs if raw["zone_id"] == zone} != {4, 5}:
+                raise ValueError("Missing raid difficulty")
     data = {
+        "mythicPlusOldest": mythic_plus.get("oldest_sample_at", mythic_plus.get("generated_at", "")),
+        "mythicPlusLatest": mythic_plus.get("generated_at", ""),
+        "mythicPlusRetained": int(mythic_plus.get("reused_samples", 0)),
+        **{kind + "At": max((raw.get("generated_at", "") for raw in raid_inputs
+                            if raw.get("difficulty_id") == diff), default="")
+           for diff, kind in DIFFICULTY_KIND.items()},
         "generated": generated,
         "version": data_version,
         "seasonName": legacy.txt(mythic_plus.get("season_name"))

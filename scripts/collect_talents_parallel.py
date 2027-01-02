@@ -5,26 +5,33 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from talent_recovery import prepare
 from wcl_talent_export import TalentExporter
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts"
+PREVIOUS = ROOT / "build" / "previous"
 
 
 def run_script(name: str, *arguments: str) -> None:
     subprocess.run([sys.executable, str(ROOT / "scripts" / name), *arguments],
-                   cwd=ROOT, check=True)
+                   cwd=ROOT, check=True, timeout=2400 if name == "collect_mythicplus_talents.py" else None)
 
 
 def collect_raids() -> None:
-    run_script("discover_raid_targets.py", "--output", str(OUT / "raid_targets.json"),
-               "--catalog-output", str(OUT / "active_raid_catalog.json"),
-               "--fallback-zones", "46,50")
+    try:
+        run_script("discover_raid_targets.py", "--output", str(OUT / "raid_targets.json"),
+                   "--catalog-output", str(OUT / "active_raid_catalog.json"))
+    except subprocess.CalledProcessError:
+        print("::warning::Using last published raid catalog for fresh WCL requests")
+        for filename in ("raid_targets.json", "active_raid_catalog.json"):
+            shutil.copyfile(PREVIOUS / filename, OUT / filename)
     payload = json.loads((OUT / "raid_targets.json").read_text(encoding="utf-8"))
     zones = sorted({int(target["zone_id"]) for target in payload["targets"]})
     if not zones:
@@ -44,19 +51,19 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("MYTHICPLUS_TARGET", "50")
     os.environ.setdefault("WCL_TARGET", "50")
-    TalentExporter.download(cache_path=OUT / "raidbots_talents_live.json")
+    exporter = TalentExporter.download(cache_path=OUT / "raidbots_talents_live.json")
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(run_script, "collect_mythicplus_talents.py"),
-                   pool.submit(collect_raids)]
-        failures = []
-        for future in futures:
-            try:
-                future.result()
-            except Exception as exc:
-                failures.append(exc)
-        if failures:
-            raise RuntimeError("Parallel collection failed; package generation stopped") from failures[0]
+        mythic = pool.submit(run_script, "collect_mythicplus_talents.py")
+        raids = pool.submit(collect_raids)
+        try:
+            mythic.result()
+        except (subprocess.SubprocessError, RuntimeError):
+            print("::warning::Mythic+ unavailable, validating previous samples against live trees")
+            prepare(OUT, PREVIOUS, exporter, False)
+        else:
+            prepare(OUT, PREVIOUS, exporter, True)
+        raids.result()
     print(f"Parallel collection completed in {time.monotonic() - started:.1f}s", flush=True)
 
 

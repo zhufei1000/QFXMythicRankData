@@ -65,6 +65,10 @@ class RateLimiter:
         self.lock = threading.Lock()
         self.next_start = 0.0
 
+    def defer(self, delay: float) -> None:
+        with self.lock:
+            self.next_start = max(self.next_start, time.monotonic() + delay)
+
     def wait(self) -> None:
         with self.lock:
             now = time.monotonic()
@@ -126,8 +130,15 @@ def request_json(url: str, params: dict[str, Any], *, kind: str, v1: bool, allow
                     delay = max(float(retry_after), 1.0)
                 except ValueError:
                     delay = min(2**attempt, 30)
+                if response.status_code == 429:
+                    limiter.defer(delay)
                 time.sleep(delay)
                 continue
+            if response.status_code == 400 and kind == "runs" and params.get("page"):
+                if str(response.json().get("message", "")).startswith("page must be less than or equal to"):
+                    return {"rankings": []}
+            if 400 <= response.status_code < 500:
+                raise RuntimeError(f"{kind} failed ({response.status_code})")
             response.raise_for_status()
             return response.json()
         except (requests.RequestException, ValueError) as exc:
@@ -139,7 +150,7 @@ def request_json(url: str, params: dict[str, Any], *, kind: str, v1: bool, allow
                 retry_reasons[type(exc).__name__] += 1
             time.sleep(min(2**attempt, 30))
     status = response.status_code if response is not None else "network"
-    raise RuntimeError(f"{kind} failed ({status}): {last_error}")
+    raise RuntimeError(f"{kind} failed ({status}): {type(last_error).__name__}")
 
 
 def iso(value: Any) -> dt.datetime | None:

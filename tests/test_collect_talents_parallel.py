@@ -13,6 +13,7 @@ def test_both_sources_overlap_and_share_prepared_metadata(monkeypatch, tmp_path)
     monkeypatch.setattr(collector, "OUT", tmp_path)
     prepared = []
     monkeypatch.setattr(collector.TalentExporter, "download", lambda **kwargs: prepared.append(True))
+    monkeypatch.setattr(collector, "prepare", lambda *args: None)
     barrier = threading.Barrier(2)
     def run(*args):
         assert prepared
@@ -22,9 +23,10 @@ def test_both_sources_overlap_and_share_prepared_metadata(monkeypatch, tmp_path)
     collector.main()
 
 
-def test_collection_failure_stops_build(monkeypatch, tmp_path):
+def test_collection_failure_without_a_snapshot_stops_build(monkeypatch, tmp_path):
     monkeypatch.setattr(collector, "OUT", tmp_path)
     monkeypatch.setattr(collector.TalentExporter, "download", lambda **kwargs: None)
+    monkeypatch.setattr(collector, "PREVIOUS", tmp_path / "empty")
     def fail(*args):
         raise RuntimeError("source failed")
     monkeypatch.setattr(collector, "run_script", fail)

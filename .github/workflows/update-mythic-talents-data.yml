@@ -13,6 +13,7 @@ on:
         default: "5"
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: curseforge-talent-publish
@@ -65,14 +66,12 @@ jobs:
       - name: Require complete collection and publishing credentials
         shell: bash
         env:
-          RAIDERIO_ACCESS_KEY: ${{ secrets.RAIDERIO_ACCESS_KEY }}
           WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
           WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
           set -euo pipefail
           for name in \
-            RAIDERIO_ACCESS_KEY \
             WCL_CLIENT_ID \
             WCL_CLIENT_SECRET \
             CF_API_TOKEN; do
@@ -81,6 +80,21 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Restore inputs from the last successful main publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^## Version: //p' QFXTalentData/QFXTalentData.toc)"
+          run_id="$(gh run list --workflow update-mythic-talents-data.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || run_id=""
+          if [[ -n "$run_id" ]] && gh run download "$run_id" -n "qfx-talent-data-$run_id" -D build/restore &&
+             [[ -f "build/restore/QFXTalentData-$version.zip" && -f build/restore/raiderio_mainstream_talents_v4.json ]]; then
+            mv build/restore build/previous
+          else
+            echo "::warning::No matching published snapshot. Fresh data must pass validation on its own."
+          fi
 
       - name: Collect 50 talent samples in parallel across sites
         env:
@@ -108,7 +122,7 @@ jobs:
               raid_args+=(--raid-input "${file}")
             fi
           done
-          python scripts/build_talent_data_v2.py \
+          python scripts/build_talent_data_v2.py --require-complete \
             --input artifacts/raiderio_mainstream_talents_v4.json \
             "${raid_args[@]}" \
             --raid-locales artifacts/active_raid_catalog.json \
@@ -134,6 +148,7 @@ jobs:
             tests/test_talent_statistics.py \
             tests/test_wcl_talent_export.py \
             tests/test_hero_recommendations.py \
+            tests/test_mythicplus_runs.py \
             tests/test_collect_talents_parallel.py \
             tests/test_talent_curseforge_publish.py \
             tests/test_discover_raid_targets.py
@@ -280,6 +295,7 @@ jobs:
             artifacts/QFXTalentData-*.zip
             artifacts/raiderio_mainstream_talents_v4.json
             artifacts/raiderio_mainstream_talents_v4.md
+            artifacts/mythicplus_catalog.json
             artifacts/raidbots_talents_live.json
             artifacts/raid_targets.json
             artifacts/active_raid_catalog.json
